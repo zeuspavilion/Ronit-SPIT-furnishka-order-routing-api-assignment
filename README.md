@@ -64,33 +64,14 @@ A logistics company operates drivers and trucks across four Indian depots (`DEL`
 
 ```mermaid
 flowchart TB
-    subgraph Clients["Clients & Presentation"]
-        UI["Operations Console<br/>(frontend/index.html, styles.css, app.js)<br/>Served at GET / & /static"]
-        SW["Swagger UI (/docs)<br/>&amp; HTTP / curl Clients"]
-    end
-
-    subgraph App["FastAPI Monolith (app/)"]
-        API["REST API Layer<br/>(main.py, routes.py, schemas.py)<br/>9 Endpoints &amp; Pydantic v2 Validation"]
-        SVC["Transactional Service Layer<br/>(service.py)<br/>BEGIN IMMEDIATE, SHA-256 Idempotency, Batching"]
-        ENG["Pure Routing &amp; Geo Engine<br/>(routing.py, geo.py)<br/>8 Hard Rules, Weighted Scoring, Haversine"]
-        LDR["Defensive CSV Loader<br/>(loader.py)<br/>Startup Lifespan Seeding"]
-    end
-
-    subgraph Storage["Persistence & Datasets"]
-        DB[("SQLite WAL Database<br/>(db.py: drivers, trucks, assignments<br/>+ partial unique indexes)")]
-        FLEET["Initial Fleet CSVs<br/>(data/drivers.csv, data/trucks.csv)"]
-        SAMPLE["Sample Orders<br/>(data/orders.csv)<br/>Used as UI/Test Inputs Only"]
-    end
-
-    UI -->|Fetch API JSON| API
-    SW -->|HTTP JSON| API
-    API -->|Domain calls| SVC
-    SVC -->|Pure evaluation| ENG
-    SVC -->|Atomic read/write| DB
-    FLEET -->|Startup lifespan| LDR
-    LDR -->|Idempotent seed if empty| DB
-    SAMPLE -.->|Presets &amp; test fixtures| UI
+    UI[Frontend Dashboard] -->|Runtime requests| API[FastAPI Backend]
+    API --> SVC[Service Layer]
+    SVC --> ENG[Routing Engine]
+    SVC --> DB[(SQLite Database)]
+    CSV[CSV Data Loader] -->|Startup load| DB
 ```
+
+At startup, the CSV Data Loader seeds the initial fleet into the SQLite Database if the tables are empty. At runtime, requests from the Frontend Dashboard or HTTP clients enter the FastAPI Backend, pass through the Service Layer for atomic transaction management, and use the pure Routing Engine to evaluate constraints and select the best pair.
 
 ### Architecture Design Decisions
 
@@ -184,25 +165,21 @@ An assignment is valid only if all eight rules pass (evaluated with `FLOAT_TOLER
 
 ```mermaid
 flowchart TD
-    A["Receive Order Request<br/>(POST /orders/route)"] --> B{"Pydantic v2<br/>OrderInput Valid?"}
-    B -->|No| ERR422["Return HTTP 422<br/>(Validation Error)"]
-    B -->|Yes| C["Compute Canonical SHA-256<br/>payload_hash"]
-    C --> D["Open Dedicated SQLite Conn<br/>&amp; BEGIN IMMEDIATE"]
-    D --> E{"Existing order_id<br/>in assignments?"}
-    E -->|Yes, hash mismatch| ERR409["ROLLBACK &amp; Return HTTP 409<br/>(Conflicting Payload)"]
-    E -->|Yes, hash match| REPLAY["Return Persisted Snapshot<br/>(HTTP 200, idempotent_replay=true)"]
-    E -->|No| F["Read drivers, trucks &amp;<br/>active reservations"]
-    F --> G{"Any depot within<br/>100 km of pickup?"}
-    G -->|No| FAIL1["Return HTTP 200<br/>status='unroutable' (PICKUP_RADIUS)<br/>No reservation"]
-    G -->|Yes| H["Generate same-depot<br/>(driver, truck) pairs"]
-    H --> I["Evaluate All 8 Hard Rules<br/>(Unrounded + 1e-9 tolerance)"]
-    I --> J{"Valid pairs &gt; 0?"}
-    J -->|No| FAIL2["Return HTTP 200<br/>status='unroutable' + Diagnostics<br/>No reservation"]
-    J -->|Yes| K["Score ONLY Valid Pairs<br/>0.35 Fit + 0.25 Spec + 0.20 Dist + 0.20 Driver<br/>(Lower score is better)"]
-    K --> L["Deterministic Tie-Break<br/>(score, estimated_hours, driver_id, truck_id)"]
-    L --> M["INSERT INTO assignments<br/>(status='assigned', full-precision + result_json)"]
-    M --> N["COMMIT &amp; Return HTTP 200<br/>(status='routed')"]
+    A[Receive Order] --> B{Valid Input?}
+    B -->|No| ERR[Return Validation Error]
+    B -->|Yes| C{Existing Order?}
+    C -->|Yes| D[Handle Replay or Conflict]
+    C -->|No| E[Find Candidate Pairs]
+    E --> F[Apply Eight Hard Constraints]
+    F --> G{Valid Pairs Exist?}
+    G -->|No| FAIL[Return Failure Reason]
+    G -->|Yes| H[Score Valid Pairs]
+    H --> I[Select Best Pair]
+    I --> J[Save Assignment]
+    J --> K[Return Result]
 ```
+
+Each incoming order is validated first, then checked for an existing `order_id` to handle idempotent replays or conflicting payloads (`409`). For new orders, the engine finds same-depot candidate pairs, filters them through all eight hard constraints, scores only the valid pairs, selects the lowest-cost match deterministically, and persists the assignment atomically (or returns structured failure reasons without reserving resources).
 
 ### Weighted Scoring Methodology and Formulas
 
@@ -234,54 +211,42 @@ Valid candidates are sorted deterministically by `(score, estimated_hours, drive
 
 ## 8. Database Design
 
-### Entity-Relationship Diagram
+### Simplified Entity-Relationship Diagram
 
 ```mermaid
 erDiagram
-    drivers {
+    DRIVERS {
         TEXT driver_id PK
-        TEXT name
-        TEXT licence_class "LMV or HMV"
-        INTEGER hazmat_certified "0 or 1"
-        TEXT depot "DEL, BOM, BLR, HYD"
-        REAL hours_driven_today ">= 0.0"
-        INTEGER on_duty "0 or 1"
-        REAL rating "1.0 to 5.0"
+        TEXT depot
+        TEXT licence_class
+        INTEGER hazmat_certified
+        REAL hours_driven_today
+        INTEGER on_duty
     }
 
-    trucks {
+    TRUCKS {
         TEXT truck_id PK
-        TEXT type
-        REAL capacity_kg "> 0.0"
-        REAL capacity_m3 "> 0.0"
-        REAL gvw_kg "> 0.0"
-        INTEGER refrigerated "0 or 1"
-        INTEGER hazmat_approved "0 or 1"
-        TEXT depot "DEL, BOM, BLR, HYD"
-        TEXT status "available or maintenance"
+        TEXT depot
+        REAL capacity_kg
+        INTEGER refrigerated
+        INTEGER hazmat_approved
+        TEXT status
     }
 
-    assignments {
+    ASSIGNMENTS {
         TEXT order_id PK
-        TEXT payload_hash "Canonical SHA-256"
-        TEXT customer
-        TEXT priority "express or standard"
-        TEXT depot "DEL, BOM, BLR, HYD"
         TEXT driver_id FK
         TEXT truck_id FK
-        REAL distance_km ">= 0.0"
-        REAL estimated_hours "> 0.0"
-        REAL score
-        TEXT reason
-        TEXT result_json "Assignment-time snapshot"
-        TEXT status "assigned, completed, cancelled"
-        TEXT created_at
-        TEXT updated_at
+        TEXT payload_hash
+        REAL estimated_hours
+        TEXT status
     }
 
-    drivers ||--o{ assignments : "assigned_to"
-    trucks ||--o{ assignments : "allocated_to"
+    DRIVERS ||--o{ ASSIGNMENTS : "assigned to"
+    TRUCKS ||--o{ ASSIGNMENTS : "allocated to"
 ```
+
+This simplified ER diagram highlights the core keys and routing attributes across the three SQLite tables. One driver or truck can appear in many historical `ASSIGNMENTS` rows over time, while partial unique indexes enforce at most one active (`assigned`) reservation at a time, and `result_json` preserves the full assignment-time snapshot.
 
 ### SQLite Persistence, Partial Unique Indexes & Snapshots
 
@@ -298,35 +263,22 @@ erDiagram
 
 ```mermaid
 sequenceDiagram
-    autonumber
-    participant A as Request A
-    participant B as Request B
-    participant DB as SQLite WAL (db.py)
+    participant A as Order A
+    participant B as Order B
+    participant DB as SQLite
 
-    Note over A,B: Both open independent sqlite3 connections<br/>(WAL mode allows concurrent reads, but only ONE writer at a time)
-    A->>DB: BEGIN IMMEDIATE
-    DB-->>A: Write lock acquired
-    B->>DB: BEGIN IMMEDIATE
-    Note over B,DB: Blocked on write lock (busy_timeout=1000ms,<br/>bounded retry up to MAX_LOCK_RETRIES=3 -> HTTP 503 if exhausted)
+    A->>DB: Acquire write lock
+    B->>DB: Wait for write lock
+    A->>DB: Read available fleet
+    A->>DB: Save assignment & commit
+    DB-->>A: Release write lock
 
-    A->>DB: SELECT drivers, trucks, active reservations
-    A->>A: Evaluate rules &amp; pick (D1, T1)
-    A->>DB: INSERT INTO assignments (status='assigned')
-    A->>DB: COMMIT
-    DB-->>A: Write lock released
-
-    DB-->>B: Write lock acquired
-    B->>DB: SELECT drivers, trucks, active reservations
-    Note over B: Sees D1 &amp; T1 are now reserved
-    alt Alternative valid pair exists
-        B->>DB: INSERT INTO assignments (D2, T2)
-        B->>DB: COMMIT
-        B-->>B: Return HTTP 200 (routed)
-    else No valid pair remains
-        B->>DB: ROLLBACK / close (no reservation)
-        B-->>B: Return HTTP 200 (status='unroutable')
-    end
+    DB-->>B: Acquire write lock
+    B->>DB: Read updated availability
+    B->>DB: Reserve alternative or return unroutable
 ```
+
+When two concurrent requests compete for the same resource, `BEGIN IMMEDIATE` serializes write access so Order A completes its availability check and reservation before Order B reads the updated fleet state. If lock contention persists past `busy_timeout=1000` ms and `MAX_LOCK_RETRIES=3`, the service rolls back cleanly and returns HTTP `503`.
 
 ### Atomic Transactions, Payload Hashing & Lock Retries
 
@@ -343,17 +295,20 @@ sequenceDiagram
 
 ```mermaid
 stateDiagram-v2
-    [*] --> assigned : POST /orders/route (valid &amp; routable)
-
-    assigned --> completed : POST /assignments/{order_id}/complete<br/>(+estimated_hours to driver once; releases driver &amp; truck)
-    assigned --> cancelled : DELETE /assignments/{order_id}<br/>(no hours added; releases driver &amp; truck)
-
-    completed --> completed : Repeat complete / route replay<br/>(HTTP 200 idempotent; hours NOT added twice)
-    cancelled --> cancelled : Repeat cancel / route replay<br/>(HTTP 200 idempotent)
-
-    completed --> [*] : Terminal state persisted<br/>(DELETE -> HTTP 409 Conflict)
-    cancelled --> [*] : Terminal state persisted<br/>(POST complete -> HTTP 409 Conflict)
+    [*] --> Assigned : Route Order
+    Assigned --> Completed : Complete
+    Assigned --> Cancelled : Cancel
+    Completed --> [*]
+    Cancelled --> [*]
 ```
+
+| State | Driver & Truck Reservation | Driver Daily Hours |
+|---|---|---|
+| **Assigned** | Reserved (blocked from other orders) | Unchanged |
+| **Completed** | Released (available for new orders) | `+ estimated_hours` (added once) |
+| **Cancelled** | Released (available for new orders) | Unchanged |
+
+`Completed` and `Cancelled` are terminal states whose history remains persisted. Repeated completion or cancellation requests are idempotent (`200 OK`, without re-adding driver hours), while invalid transitions between terminal states (`Cancel` on `Completed`, or `Complete` on `Cancelled`) return `409 Conflict`.
 
 ### Completion and Cancellation Behavior
 
