@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Furnishka — Order Routing Console</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark">F</span>
+        <div>
+          <h1>Furnishka — Order Routing Console</h1>
+          <p class="subtitle">Deterministic Fleet Dispatch &amp; Constraint Explainability</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span id="health-pill" class="pill pill-neutral">Health: Checking...</span>
+        <button id="btn-refresh-all" type="button" class="btn btn-secondary">Refresh</button>
+        <a href="/docs" target="_blank" rel="noopener noreferrer" class="btn btn-outline">Swagger UI</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Live Operational Metrics -->
+    <section class="kpi-grid" aria-label="Operational Summary">
+      <div class="kpi-card">
+        <span class="kpi-label">Drivers Available</span>
+        <span id="kpi-drivers" class="kpi-value">-- / --</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Trucks Available</span>
+        <span id="kpi-trucks" class="kpi-value">-- / --</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Active Assigned</span>
+        <span id="kpi-assigned" class="kpi-value kpi-amber">--</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Completed</span>
+        <span id="kpi-completed" class="kpi-value kpi-green">--</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Cancelled</span>
+        <span id="kpi-cancelled" class="kpi-value kpi-red">--</span>
+      </div>
+    </section>
+
+    <!-- Global Error Banner -->
+    <div id="global-alert" class="alert alert-error hidden" role="alert"></div>
+
+    <!-- Compact Navigation Tabs -->
+    <nav class="tabs" role="tablist" aria-label="Console Sections">
+      <button class="tab active" data-tab="single" role="tab" aria-selected="true">Single-Order Routing</button>
+      <button class="tab" data-tab="batch" role="tab" aria-selected="false">Batch Routing</button>
+      <button class="tab" data-tab="fleet" role="tab" aria-selected="false">Fleet Management</button>
+      <button class="tab" data-tab="assignments" role="tab" aria-selected="false">Assignments</button>
+    </nav>
+
+    <!-- Tab 1: Single-Order Routing -->
+    <section id="tab-single" class="tab-panel active">
+      <div class="grid-two">
+        <div class="card">
+          <div class="card-header">
+            <h2>Route Single Order</h2>
+            <span class="badge badge-neutral">POST /orders/route</span>
+          </div>
+
+          <div class="preset-bar">
+            <label for="preset-select">Sample Presets (from <code>orders.csv</code>):</label>
+            <div class="preset-controls">
+              <select id="preset-select">
+                <option value="standard">Standard Order (DEL - 300 kg)</option>
+                <option value="express">Express Order (BLR - 450 kg)</option>
+                <option value="temp">Temperature-Controlled (BOM - 2704 kg)</option>
+                <option value="hazmat_unsupported">Unsupported Hazmat (BOM - O0027)</option>
+                <option value="oversized">Oversized Cargo (DEL - 9000 kg / O0026)</option>
+                <option value="excess_hours">Excessive Trip Duration (HYD→DEL / O0029)</option>
+                <option value="invalid_dims">Invalid Cargo Dimensions (0 kg / O0028)</option>
+              </select>
+              <button id="btn-load-preset" type="button" class="btn btn-secondary">Load Preset</button>
+            </div>
+          </div>
+
+          <form id="single-order-form" novalidate>
+            <div class="form-grid">
+              <div class="field">
+                <label for="f-order-id">Order ID *</label>
+                <input id="f-order-id" name="order_id" type="text" required placeholder="e.g. O_DEMO_01" />
+              </div>
+              <div class="field">
+                <label for="f-customer">Customer *</label>
+                <input id="f-customer" name="customer" type="text" required placeholder="e.g. Customer 01" />
+              </div>
+              <div class="field">
+                <label for="f-pickup-lat">Pickup Lat *</label>
+                <input id="f-pickup-lat" name="pickup_lat" type="number" step="any" required />
+              </div>
+              <div class="field">
+                <label for="f-pickup-lon">Pickup Lon *</label>
+                <input id="f-pickup-lon" name="pickup_lon" type="number" step="any" required />
+              </div>
+              <div class="field">
+                <label for="f-drop-lat">Drop Lat *</label>
+                <input id="f-drop-lat" name="drop_lat" type="number" step="any" required />
+              </div>
+              <div class="field">
+                <label for="f-drop-lon">Drop Lon *</label>
+                <input id="f-drop-lon" name="drop_lon" type="number" step="any" required />
+              </div>
+              <div class="field">
+                <label for="f-weight">Weight (kg) *</label>
+                <input id="f-weight" name="weight_kg" type="number" step="any" required />
+              </div>
+              <div class="field">
+                <label for="f-volume">Volume (m³) *</label>
+                <input id="f-volume" name="volume_m3" type="number" step="any" required />
+              </div>
+              <div class="field">
+                <label for="f-priority">Priority *</label>
+                <select id="f-priority" name="priority">
+                  <option value="standard">standard</option>
+                  <option value="express">express</option>
+                </select>
+              </div>
+              <div class="field checkbox-group">
+                <label class="checkbox-label">
+                  <input id="f-temp" name="temp_controlled" type="checkbox" />
+                  Temperature Controlled
+                </label>
+                <label class="checkbox-label">
+                  <input id="f-hazmat" name="hazmat" type="checkbox" />
+                  Hazmat
+                </label>
+              </div>
+            </div>
+
+            <div class="form-actions">
+              <button id="btn-route-single" type="submit" class="btn btn-primary">Route Order</button>
+              <button id="btn-reset-single" type="button" class="btn btn-secondary">Reset</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Routing Decision &amp; Explainability</h2>
+            <span id="single-http-badge" class="badge badge-neutral">Waiting</span>
+          </div>
+          <div id="single-result-empty" class="empty-state">
+            Submit an order to inspect routing outcome, score breakdown, or rule failure diagnostics.
+          </div>
+          <div id="single-result-body" class="hidden"></div>
+          <details id="single-raw-details" class="raw-details hidden">
+            <summary>Raw JSON Response</summary>
+            <pre id="single-raw-json"></pre>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 2: Batch Routing -->
+    <section id="tab-batch" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <h2>Batch Order Routing</h2>
+          <span class="badge badge-neutral">POST /orders/route-batch</span>
+        </div>
+
+        <div class="info-banner">
+          <strong>Allocation Policy:</strong> Orders are processed sequentially using deterministic greedy priority
+          ordering (<code>express</code> first, then specialized cargo, then higher weight, then input index).
+          An infrastructure error (e.g. <code>503</code>) may occur after earlier items have committed; retrying
+          the batch is safe due to order-level idempotency.
+        </div>
+
+        <div class="batch-controls">
+          <button id="btn-batch-preset" type="button" class="btn btn-secondary">Load Mixed Sample Batch</button>
+          <label class="btn btn-outline file-upload-btn">
+            Upload CSV
+            <input id="batch-csv-input" type="file" accept=".csv,text/csv" hidden />
+          </label>
+          <button id="btn-batch-preview" type="button" class="btn btn-secondary">Preview Payload</button>
+          <button id="btn-batch-submit" type="button" class="btn btn-primary">Submit Batch</button>
+        </div>
+
+        <div class="field">
+          <label for="batch-json-input">Batch JSON Array</label>
+          <textarea id="batch-json-input" rows="8" spellcheck="false" placeholder='[ { "order_id": "...", ... } ]'></textarea>
+        </div>
+
+        <div id="batch-preview-section" class="hidden">
+          <h3>Payload Preview (<span id="batch-preview-count">0</span> items)</h3>
+          <div class="table-wrap">
+            <table id="batch-preview-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Order ID</th>
+                  <th>Priority</th>
+                  <th>Weight (kg)</th>
+                  <th>Volume (m³)</th>
+                  <th>Temp / Hazmat</th>
+                  <th>Type Check</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="batch-results-section" class="hidden">
+          <h3>Batch Results</h3>
+          <div id="batch-summary-pills" class="summary-pills"></div>
+          <div class="table-wrap">
+            <table id="batch-results-table">
+              <thead>
+                <tr>
+                  <th>Index</th>
+                  <th>Order ID</th>
+                  <th>Priority</th>
+                  <th>Outcome</th>
+                  <th>Depot / Resources</th>
+                  <th>Details / Failure Reason</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 3: Fleet Management -->
+    <section id="tab-fleet" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <h2>Fleet Availability (Read-Only)</h2>
+          <span class="badge badge-neutral">GET /drivers &amp; GET /trucks</span>
+        </div>
+
+        <div class="filter-bar">
+          <label class="checkbox-label">
+            <input id="fleet-avail-only" type="checkbox" />
+            Available only
+          </label>
+          <select id="fleet-depot-filter" aria-label="Filter by depot">
+            <option value="">All Depots</option>
+            <option value="DEL">DEL</option>
+            <option value="BOM">BOM</option>
+            <option value="BLR">BLR</option>
+            <option value="HYD">HYD</option>
+          </select>
+          <input id="fleet-search" type="search" placeholder="Search ID, name, or truck type..." />
+        </div>
+
+        <h3>Drivers (<span id="drivers-count">0</span>)</h3>
+        <div class="table-wrap">
+          <table id="drivers-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Name</th>
+                <th>Depot</th>
+                <th>Licence</th>
+                <th>Hazmat</th>
+                <th>Hours Today</th>
+                <th>Rating</th>
+                <th>On Duty</th>
+                <th>Available</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+
+        <h3 class="mt-lg">Trucks (<span id="trucks-count">0</span>)</h3>
+        <div class="table-wrap">
+          <table id="trucks-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Type</th>
+                <th>Depot</th>
+                <th>Cap (kg)</th>
+                <th>Cap (m³)</th>
+                <th>GVW (kg)</th>
+                <th>Reefer</th>
+                <th>Hazmat</th>
+                <th>Status</th>
+                <th>Available</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 4: Assignments -->
+    <section id="tab-assignments" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <h2>Assignment Lifecycle Management</h2>
+          <span class="badge badge-neutral">GET / DELETE / POST complete</span>
+        </div>
+
+        <div class="filter-bar">
+          <select id="assign-status-filter" aria-label="Filter by assignment status">
+            <option value="">All Statuses</option>
+            <option value="assigned">assigned</option>
+            <option value="completed">completed</option>
+            <option value="cancelled">cancelled</option>
+          </select>
+          <input id="assign-lookup-id" type="text" placeholder="Lookup exact Order ID..." />
+          <button id="btn-assign-lookup" type="button" class="btn btn-secondary">Lookup</button>
+          <button id="btn-assign-clear" type="button" class="btn btn-outline">Show All</button>
+        </div>
+
+        <div id="assign-empty" class="empty-state hidden">No assignments match the current filter.</div>
+        <div class="table-wrap">
+          <table id="assignments-table">
+            <thead>
+              <tr>
+                <th>Order ID</th>
+                <th>Customer</th>
+                <th>Priority</th>
+                <th>Depot</th>
+                <th>Driver</th>
+                <th>Truck</th>
+                <th>Distance / Hours</th>
+                <th>Score</th>
+                <th>Lifecycle Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+
+        <div id="assign-detail-card" class="detail-box hidden">
+          <div class="card-header">
+            <h3 id="assign-detail-title">Assignment Snapshot</h3>
+            <button id="btn-close-detail" type="button" class="btn btn-outline btn-sm">Close</button>
+          </div>
+          <p class="snapshot-note">
+            Note: Driver and truck details below are <strong>assignment-time snapshots</strong>.
+            Check the Fleet Management tab for live driver hours and availability.
+          </p>
+          <div id="assign-detail-content"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Technical API Inspector -->
+    <section class="card inspector-card">
+      <details id="api-inspector" open>
+        <summary>
+          <span>Technical API Inspector (Last Request)</span>
+          <a href="/docs" target="_blank" rel="noopener noreferrer" class="inspector-link">Open Swagger UI →</a>
+        </summary>
+        <div class="inspector-grid">
+          <div>
+            <div class="inspector-meta">
+              <span id="insp-method" class="badge badge-neutral">--</span>
+              <code id="insp-url">/health</code>
+              <span id="insp-status" class="badge badge-neutral">--</span>
+            </div>
+            <h4>Request Payload</h4>
+            <pre id="insp-req">(none)</pre>
+          </div>
+          <div>
+            <h4>Response JSON</h4>
+            <pre id="insp-res">(waiting)</pre>
+          </div>
+        </div>
+      </details>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

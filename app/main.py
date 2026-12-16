@@ -10,9 +10,10 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
-from app.config import DATA_DIR, DB_PATH
+from app.config import DATA_DIR, DB_PATH, PROJECT_ROOT
 from app.loader import initialize_fleet
 from app.routes import router
 from app.service import (
@@ -107,6 +108,19 @@ def create_app(
         return JSONResponse(status_code=500, content={"detail": "Internal server error."})
 
     application.include_router(router)
+
+    frontend_dir = PROJECT_ROOT / "frontend"
+    if frontend_dir.is_dir():
+        application.mount(
+            "/static",
+            StaticFiles(directory=str(frontend_dir)),
+            name="static",
+        )
+
+        @application.get("/", include_in_schema=False)
+        def serve_console() -> FileResponse:
+            return FileResponse(str(frontend_dir / "index.html"))
+
     return application
 
 

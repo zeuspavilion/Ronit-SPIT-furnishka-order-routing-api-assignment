@@ -68,6 +68,9 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 Interactive Swagger UI is available at `http://127.0.0.1:8000/docs` and the OpenAPI schema at `http://127.0.0.1:8000/openapi.json`.
 
+### Optional Frontend Demonstration Console
+An optional lightweight operations console (vanilla HTML/CSS/JS) is served at `http://127.0.0.1:8000/` using the same FastAPI server with no extra dependencies or build steps. The backend API remains the primary deliverable and is independently usable via Swagger UI or `curl`.
+
 ### Automated Tests
 ```bash
 pytest -v

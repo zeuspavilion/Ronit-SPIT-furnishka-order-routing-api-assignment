@@ -390,3 +390,21 @@ def test_app_restart_preserves_assignments_and_driver_hours(tmp_path: Path) -> N
         assert fetched.json()["assignment_status"] == "completed"
         drivers = {d["driver_id"]: d for d in client2.get("/drivers").json()}
         assert drivers[d_id]["hours_driven_today"] == pytest.approx(initial_h + est_h, rel=1e-12)
+
+
+def test_frontend_console_and_static_assets_served(api_client) -> None:
+    """GET / and /static/* serve the optional demonstration UI without affecting Swagger."""
+    client, _ = api_client
+    root = client.get("/")
+    assert root.status_code == 200
+    assert "Furnishka — Order Routing Console" in root.text
+
+    css = client.get("/static/styles.css")
+    assert css.status_code == 200
+    assert "--navy" in css.text
+
+    js = client.get("/static/app.js")
+    assert js.status_code == 200
+    assert "/orders/route" in js.text
+
+    assert client.get("/docs").status_code == 200
