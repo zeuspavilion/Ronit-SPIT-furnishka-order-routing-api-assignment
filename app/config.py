@@ -29,5 +29,5 @@ HANDLING_HOURS: float = 0.5
 HMV_GVW_THRESHOLD_KG: float = 7500.0
 FLOAT_TOLERANCE: float = 1e-9
 
-# SQLite settings
-SQLITE_BUSY_TIMEOUT_MS: int = 5000
+# SQLite settings (max bounded wait ~3s: 3 retries * 1000ms busy_timeout)
+SQLITE_BUSY_TIMEOUT_MS: int = 1000

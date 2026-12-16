@@ -122,9 +122,23 @@ RoutingResult = Annotated[
 ]
 
 
+class HealthResponse(BaseModel):
+    """Service health check response."""
+
+    status: Literal["ok"] = "ok"
+    service: str
+
+
+class ErrorResponse(BaseModel):
+    """Standard error response body."""
+
+    detail: str
+
+
 class AssignmentRecord(BaseModel):
     """Persisted assignment with full-precision routing snapshot and lifecycle state."""
 
+    status: Literal["routed"] = "routed"
     order_id: str
     customer: str
     priority: PriorityType

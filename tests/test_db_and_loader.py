@@ -21,7 +21,7 @@ def test_db_pragmas_and_schema(temp_db_path: Path) -> None:
 
         assert journal_mode.lower() == "wal"
         assert foreign_keys == 1
-        assert busy_timeout == 5000
+        assert busy_timeout == 1000
 
         tables = {
             row[0]

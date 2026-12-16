@@ -25,7 +25,7 @@ from app.schemas import (
 )
 
 T = TypeVar("T")
-MAX_LOCK_RETRIES = 4
+MAX_LOCK_RETRIES = 3
 LOCK_RETRY_BASE_SEC = 0.02
 
 

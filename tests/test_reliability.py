@@ -299,3 +299,32 @@ def test_failure_during_completion_rolls_back_driver_hours(temp_db_path: Path) -
     d1 = list_drivers(db_path=temp_db_path)[0]
     assert d1.hours_driven_today == pytest.approx(2.0)
     assert list_assignments(status="assigned", db_path=temp_db_path)[0].order_id == "O_ROLLBACK"
+
+
+def test_failure_during_assignment_insert_rolls_back(temp_db_path: Path) -> None:
+    _seed(
+        temp_db_path,
+        drivers=[("D1", "Ravi", "LMV", 0, "DEL", 0.0, 1, 4.5)],
+        trucks=[("T1", "mini", 750.0, 4.0, 1800.0, 0, 0, "DEL", "available")],
+    )
+    conn = get_connection(temp_db_path)
+    try:
+        with pytest.raises(sqlite3.IntegrityError):
+            with transaction(conn, immediate=True):
+                conn.execute(
+                    """
+                    INSERT INTO assignments VALUES (
+                        'O_BAD_INSERT', 'h1', 'Cust', 'standard', 'DEL',
+                        'D1', 'T1', 10.0, 0.75, 0.1, 'reason', '{}',
+                        'assigned', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'
+                    )
+                    """
+                )
+                # Force CHECK constraint failure after first insert in same transaction
+                conn.execute(
+                    "UPDATE assignments SET status = 'invalid_status' WHERE order_id = 'O_BAD_INSERT'"
+                )
+    finally:
+        conn.close()
+
+    assert list_assignments(db_path=temp_db_path) == []

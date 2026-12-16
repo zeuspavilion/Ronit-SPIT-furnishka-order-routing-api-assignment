@@ -96,5 +96,13 @@ def init_db(db_path: Path | str | None = None) -> None:
                 stmt = statement.strip()
                 if stmt:
                     conn.execute(stmt)
+            cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(assignments);").fetchall()
+            }
+            if cols and "result_json" not in cols:
+                conn.execute(
+                    "ALTER TABLE assignments ADD COLUMN result_json TEXT NOT NULL DEFAULT '{}'"
+                )
     finally:
         conn.close()
