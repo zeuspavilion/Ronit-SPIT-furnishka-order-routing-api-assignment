@@ -16,6 +16,16 @@ A deterministic FastAPI + SQLite service that routes delivery orders to the best
 
 ## Architecture & Directory Structure
 
+```mermaid
+flowchart LR
+    UI["Console UI (GET /)<br/>Swagger / HTTP Clients"] -->|JSON / HTTP| API["FastAPI Layer<br/>(main.py, routes.py, schemas.py)"]
+    API -->|Domain calls| SVC["Transactional Service Layer<br/>(service.py: BEGIN IMMEDIATE, SHA-256 idempotency)"]
+    SVC -->|Pure evaluation| ENG["Routing & Geo Engine<br/>(routing.py, geo.py)"]
+    SVC -->|Read / Write| DB[("SQLite WAL<br/>(db.py: partial unique indexes)")]
+    CSV["Fleet CSVs<br/>(drivers.csv, trucks.csv)"] -->|Startup seed| LDR["Defensive Loader<br/>(loader.py)"]
+    LDR -->|Idempotent init| DB
+```
+
 ```text
 furnishka-order-routing-api/
 ├── app/
