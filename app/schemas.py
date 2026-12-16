@@ -8,6 +8,7 @@ PriorityType = Literal["express", "standard"]
 DepotType = Literal["DEL", "BOM", "BLR", "HYD"]
 LicenceClassType = Literal["LMV", "HMV"]
 TruckStatusType = Literal["available", "maintenance"]
+AssignmentStatusType = Literal["assigned", "completed", "cancelled"]
 FiniteFloat = Annotated[float, Field(allow_inf_nan=False)]
 
 
@@ -119,3 +120,47 @@ RoutingResult = Annotated[
     Union[RoutingSuccessResult, RoutingFailureResult],
     Field(discriminator="status"),
 ]
+
+
+class AssignmentRecord(BaseModel):
+    """Persisted assignment with full-precision routing snapshot and lifecycle state."""
+
+    order_id: str
+    customer: str
+    priority: PriorityType
+    assignment_status: AssignmentStatusType
+    depot: DepotType
+    driver: DriverRecord
+    truck: TruckRecord
+    depot_to_pickup_km: float
+    pickup_to_drop_km: float
+    total_distance_km: float
+    estimated_hours: float
+    score: float
+    score_breakdown: ScoreBreakdown
+    reason: str
+    idempotent_replay: bool = False
+    created_at: str
+    updated_at: str
+
+
+class BatchItemResult(BaseModel):
+    """Per-order outcome inside a batch routing call, preserving original input index."""
+
+    index: int
+    order_id: str | None = None
+    outcome: Literal["routed", "unroutable", "invalid_input", "conflict"]
+    assignment: AssignmentRecord | None = None
+    failure: RoutingFailureResult | None = None
+    error: str | None = None
+
+
+class BatchRoutingResponse(BaseModel):
+    """Summary and ordered per-item results for batch routing."""
+
+    total: int
+    routed_count: int
+    unroutable_count: int
+    invalid_count: int
+    conflict_count: int
+    results: list[BatchItemResult]

@@ -98,10 +98,10 @@ def _score_pair_exact(
     truck: TruckRecord,
     trip: TripMetrics,
 ) -> tuple[ScoreBreakdown, float]:
-    """Return rounded ScoreBreakdown for display and unrounded total_score for sorting."""
-    weight_waste = max(0.0, (truck.capacity_kg - order.weight_kg) / truck.capacity_kg)
-    volume_waste = max(0.0, (truck.capacity_m3 - order.volume_m3) / truck.capacity_m3)
-    fit_cost = 0.5 * (weight_waste + volume_waste)
+    """Return full-precision ScoreBreakdown and total_score clamped to [0.0, 1.0]."""
+    weight_waste = min(1.0, max(0.0, (truck.capacity_kg - order.weight_kg) / truck.capacity_kg))
+    volume_waste = min(1.0, max(0.0, (truck.capacity_m3 - order.volume_m3) / truck.capacity_m3))
+    fit_cost = min(1.0, max(0.0, 0.5 * (weight_waste + volume_waste)))
 
     unneeded_reefer = 1.0 if (truck.refrigerated and not order.temp_controlled) else 0.0
     unneeded_truck_hazmat = 1.0 if (truck.hazmat_approved and not order.hazmat) else 0.0
@@ -111,32 +111,37 @@ def _score_pair_exact(
         if (driver.licence_class == "HMV" and truck.gvw_kg <= HMV_GVW_THRESHOLD_KG + FLOAT_TOLERANCE)
         else 0.0
     )
-    specialization_cost = (
-        unneeded_reefer + unneeded_truck_hazmat + unneeded_driver_hazmat + unneeded_hmv
-    ) / 4.0
+    specialization_cost = min(
+        1.0,
+        max(0.0, (unneeded_reefer + unneeded_truck_hazmat + unneeded_driver_hazmat + unneeded_hmv) / 4.0),
+    )
 
     distance_cost = min(1.0, max(0.0, trip.depot_to_pickup_km / MAX_PICKUP_DISTANCE_KM))
 
     if order.priority == "express":
-        driver_cost = (5.0 - driver.rating) / 4.0
+        driver_cost = min(1.0, max(0.0, (5.0 - driver.rating) / 4.0))
     else:
-        rating_preservation = (driver.rating - 1.0) / 4.0
-        workload_ratio = min(1.0, driver.hours_driven_today / MAX_DAILY_HOURS)
-        driver_cost = 0.5 * rating_preservation + 0.5 * workload_ratio
+        rating_preservation = min(1.0, max(0.0, (driver.rating - 1.0) / 4.0))
+        workload_ratio = min(1.0, max(0.0, driver.hours_driven_today / MAX_DAILY_HOURS))
+        driver_cost = min(1.0, max(0.0, 0.5 * rating_preservation + 0.5 * workload_ratio))
 
-    total_score = (
-        WEIGHT_FIT * fit_cost
-        + WEIGHT_SPECIALIZATION * specialization_cost
-        + WEIGHT_DISTANCE * distance_cost
-        + WEIGHT_DRIVER * driver_cost
+    total_score = min(
+        1.0,
+        max(
+            0.0,
+            WEIGHT_FIT * fit_cost
+            + WEIGHT_SPECIALIZATION * specialization_cost
+            + WEIGHT_DISTANCE * distance_cost
+            + WEIGHT_DRIVER * driver_cost,
+        ),
     )
 
     breakdown = ScoreBreakdown(
-        fit_cost=round(fit_cost, 4),
-        specialization_cost=round(specialization_cost, 4),
-        distance_cost=round(distance_cost, 4),
-        driver_cost=round(driver_cost, 4),
-        total_score=round(total_score, 4),
+        fit_cost=fit_cost,
+        specialization_cost=specialization_cost,
+        distance_cost=distance_cost,
+        driver_cost=driver_cost,
+        total_score=total_score,
     )
     return breakdown, total_score
 
@@ -228,17 +233,40 @@ def _diagnose_failure(
                 )
             )
 
-    if order.hazmat and (
-        not any(t.hazmat_approved for t in reachable_trucks)
-        or not any(d.hazmat_certified for d in reachable_drivers)
-    ):
-        reasons.append(
-            RoutingFailureReason(
-                code="HAZMAT_REQUIRED",
-                message="Order is hazmat, but reachable depots lack hazmat-approved trucks or hazmat-certified drivers.",
-                rejected_pairs=rule_counts.get("HAZMAT", 0),
+    if order.hazmat:
+        hazmat_trucks = [t for t in reachable_trucks if t.hazmat_approved]
+        hazmat_drivers = [d for d in reachable_drivers if d.hazmat_certified]
+        if not hazmat_trucks or not hazmat_drivers:
+            reasons.append(
+                RoutingFailureReason(
+                    code="HAZMAT_REQUIRED",
+                    message=(
+                        f"Order is hazmat, but reachable depots have "
+                        f"{len(hazmat_trucks)} hazmat-approved truck(s) and "
+                        f"{len(hazmat_drivers)} hazmat-certified driver(s)."
+                    ),
+                    rejected_pairs=rule_counts.get("HAZMAT", 0),
+                )
             )
-        )
+        else:
+            eligible_hazmat_drivers = [
+                d
+                for d in avail_drivers
+                if d.hazmat_certified
+                and d.hours_driven_today + trips_by_depot[d.depot].estimated_hours
+                <= MAX_DAILY_HOURS + FLOAT_TOLERANCE
+            ]
+            if not eligible_hazmat_drivers:
+                reasons.append(
+                    RoutingFailureReason(
+                        code="NO_ELIGIBLE_HAZMAT_DRIVER",
+                        message=(
+                            f"Reachable depots have {len(hazmat_drivers)} hazmat-certified driver(s), "
+                            f"but 0 are currently available (on-duty, unreserved, and within 9.0h)."
+                        ),
+                        rejected_pairs=rule_counts.get("HAZMAT", 0),
+                    )
+                )
 
     if reachable_drivers and all(
         d.hours_driven_today + trips_by_depot[d.depot].estimated_hours > MAX_DAILY_HOURS + FLOAT_TOLERANCE
@@ -405,10 +433,10 @@ def route_order(
         depot=best.driver.depot,
         driver=best.driver,
         truck=best.truck,
-        depot_to_pickup_km=round(best.trip.depot_to_pickup_km, 3),
-        pickup_to_drop_km=round(best.trip.pickup_to_drop_km, 3),
-        total_distance_km=round(best.trip.total_distance_km, 3),
-        estimated_hours=round(best.trip.estimated_hours, 3),
+        depot_to_pickup_km=best.trip.depot_to_pickup_km,
+        pickup_to_drop_km=best.trip.pickup_to_drop_km,
+        total_distance_km=best.trip.total_distance_km,
+        estimated_hours=best.trip.estimated_hours,
         score=best.breakdown.total_score,
         score_breakdown=best.breakdown,
         reason=_build_selection_reason(order, best),

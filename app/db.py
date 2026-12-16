@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS assignments (
     estimated_hours REAL NOT NULL CHECK (estimated_hours > 0.0),
     score           REAL NOT NULL,
     reason          TEXT NOT NULL,
+    result_json     TEXT NOT NULL,
     status          TEXT NOT NULL CHECK (status IN ('assigned', 'completed', 'cancelled')),
     created_at      TEXT NOT NULL,
     updated_at      TEXT NOT NULL

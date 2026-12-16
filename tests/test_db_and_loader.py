@@ -117,7 +117,7 @@ def test_db_check_and_foreign_key_constraints(temp_db_path: Path) -> None:
                 """
                 INSERT INTO assignments VALUES (
                     'O9999', 'hash1', 'Cust', 'standard', 'DEL',
-                    'NON_EXISTENT_DRIVER', 'T001', 10.0, 1.0, 0.1, 'reason',
+                    'NON_EXISTENT_DRIVER', 'T001', 10.0, 1.0, 0.1, 'reason', '{}',
                     'assigned', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'
                 )
                 """
@@ -135,7 +135,7 @@ def test_partial_unique_indexes_prevent_double_booking(temp_db_path: Path) -> No
             """
             INSERT INTO assignments VALUES (
                 'O1001', 'h1', 'Cust 1', 'standard', 'DEL',
-                'D005', 'T001', 15.0, 0.875, 0.2, 'selected',
+                'D005', 'T001', 15.0, 0.875, 0.2, 'selected', '{}',
                 'assigned', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'
             )
             """
@@ -147,7 +147,7 @@ def test_partial_unique_indexes_prevent_double_booking(temp_db_path: Path) -> No
                 """
                 INSERT INTO assignments VALUES (
                     'O1002', 'h2', 'Cust 2', 'standard', 'DEL',
-                    'D005', 'T002', 15.0, 0.875, 0.2, 'selected',
+                    'D005', 'T002', 15.0, 0.875, 0.2, 'selected', '{}',
                     'assigned', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'
                 )
                 """
@@ -159,7 +159,7 @@ def test_partial_unique_indexes_prevent_double_booking(temp_db_path: Path) -> No
                 """
                 INSERT INTO assignments VALUES (
                     'O1003', 'h3', 'Cust 3', 'standard', 'DEL',
-                    'D009', 'T001', 15.0, 0.875, 0.2, 'selected',
+                    'D009', 'T001', 15.0, 0.875, 0.2, 'selected', '{}',
                     'assigned', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'
                 )
                 """
@@ -171,7 +171,7 @@ def test_partial_unique_indexes_prevent_double_booking(temp_db_path: Path) -> No
             """
             INSERT INTO assignments VALUES (
                 'O1004', 'h4', 'Cust 4', 'express', 'DEL',
-                'D005', 'T001', 12.0, 0.8, 0.15, 'selected',
+                'D005', 'T001', 12.0, 0.8, 0.15, 'selected', '{}',
                 'assigned', '2026-01-01T01:00:00Z', '2026-01-01T01:00:00Z'
             )
             """
