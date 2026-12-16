@@ -16,6 +16,8 @@ A deterministic FastAPI + SQLite service that routes delivery orders to the best
 
 ## Architecture & Directory Structure
 
+For detailed design diagrams (High-Level System Architecture, Order Routing Flowchart, Database ERD, Concurrency Sequence Diagram, and Assignment Lifecycle State Diagram), see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
 ```mermaid
 flowchart LR
     UI["Console UI (GET /)<br/>Swagger / HTTP Clients"] -->|JSON / HTTP| API["FastAPI Layer<br/>(main.py, routes.py, schemas.py)"]
@@ -43,6 +45,7 @@ furnishka-order-routing-api/
 │   ├── trucks.csv    # Initial truck fleet (32 rows)
 │   └── orders.csv    # Sample orders (30 rows)
 ├── docs/
+│   ├── ARCHITECTURE.md   # System, routing, ERD, concurrency, and lifecycle diagrams
 │   └── DATA_DICTIONARY.md
 ├── frontend/
 │   ├── app.js        # Fetch API client, CSV parser, and safe DOM rendering
