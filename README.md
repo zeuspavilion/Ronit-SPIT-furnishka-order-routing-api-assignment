@@ -275,7 +275,13 @@ sequenceDiagram
 
     DB-->>B: Acquire write lock
     B->>DB: Read updated availability
-    B->>DB: Reserve alternative or return unroutable
+    alt Alternative valid pair exists
+        B->>DB: Save assignment & commit
+        DB-->>B: Release write lock
+    else No valid pair remains
+        B->>DB: Release lock (no reservation)
+        B-->>B: Return unroutable result
+    end
 ```
 
 When two concurrent requests compete for the same resource, `BEGIN IMMEDIATE` serializes write access so Order A completes its availability check and reservation before Order B reads the updated fleet state. If lock contention persists past `busy_timeout=1000` ms and `MAX_LOCK_RETRIES=3`, the service rolls back cleanly and returns HTTP `503`.
@@ -305,15 +311,15 @@ stateDiagram-v2
 | State | Driver & Truck Reservation | Driver Daily Hours |
 |---|---|---|
 | **Assigned** | Reserved (blocked from other orders) | Unchanged |
-| **Completed** | Released (available for new orders) | `+ estimated_hours` (added once) |
-| **Cancelled** | Released (available for new orders) | Unchanged |
+| **Completed** | Released (eligible for reassignment, subject to constraints) | `+ estimated_hours` (added once) |
+| **Cancelled** | Released (eligible for reassignment, subject to constraints) | Unchanged |
 
 `Completed` and `Cancelled` are terminal states whose history remains persisted. Repeated completion or cancellation requests are idempotent (`200 OK`, without re-adding driver hours), while invalid transitions between terminal states (`Cancel` on `Completed`, or `Complete` on `Cancelled`) return `409 Conflict`.
 
 ### Completion and Cancellation Behavior
 
-- **Completion (`POST /assignments/{order_id}/complete`):** Atomically adds the persisted full-precision `estimated_hours` to `drivers.hours_driven_today` and transitions `status` to `completed`, releasing both driver and truck. Repeated calls are idempotent and do not increment hours twice.
-- **Cancellation (`DELETE /assignments/{order_id}`):** Transitions `status` to `cancelled` without incrementing driver hours, releasing both driver and truck. Repeated calls are idempotent.
+- **Completion (`POST /assignments/{order_id}/complete`):** Atomically adds the persisted full-precision `estimated_hours` to `drivers.hours_driven_today` and transitions `status` to `completed`, releasing both driver and truck for future assignments (subject to existing operational constraints such as remaining daily hours). Repeated calls are idempotent and do not increment hours twice.
+- **Cancellation (`DELETE /assignments/{order_id}`):** Transitions `status` to `cancelled` without incrementing driver hours, releasing both driver and truck for future assignments (subject to existing operational constraints). Repeated calls are idempotent.
 - **Terminal states:** Both `completed` and `cancelled` are terminal and remain persisted. Attempting to cancel a `completed` order or complete a `cancelled` order returns `409 Conflict`.
 
 ---
@@ -353,6 +359,76 @@ curl -X POST http://127.0.0.1:8000/orders/route \
   }'
 ```
 
+**Actual routed response (`200 OK`):**
+```json
+{
+  "status": "routed",
+  "order_id": "LIVE_001",
+  "customer": "Customer 01",
+  "priority": "standard",
+  "assignment_status": "assigned",
+  "depot": "DEL",
+  "driver": {
+    "driver_id": "D005",
+    "name": "Anil Reddy",
+    "licence_class": "LMV",
+    "hazmat_certified": false,
+    "depot": "DEL",
+    "hours_driven_today": 1.5,
+    "on_duty": true,
+    "rating": 4.3,
+    "available": null
+  },
+  "truck": {
+    "truck_id": "T001",
+    "type": "mini",
+    "capacity_kg": 750.0,
+    "capacity_m3": 4.0,
+    "gvw_kg": 1800.0,
+    "refrigerated": false,
+    "hazmat_approved": false,
+    "depot": "DEL",
+    "status": "available",
+    "available": null
+  },
+  "depot_to_pickup_km": 0.44451107256455313,
+  "pickup_to_drop_km": 14.6750180168298,
+  "total_distance_km": 15.119529089394353,
+  "estimated_hours": 0.8779882272348588,
+  "score": 0.31443068881179576,
+  "score_breakdown": {
+    "fit_cost": 0.6125,
+    "specialization_cost": 0.0,
+    "distance_cost": 0.004445110725645531,
+    "driver_cost": 0.4958333333333333,
+    "total_score": 0.31443068881179576
+  },
+  "reason": "Selected depot DEL (0.44 km to pickup, 15.12 km total, 0.88 h); truck T001 (mini, 40.0% weight / 37.5% volume utilized); driver D005 (LMV, rating 4.3, 6.62 h daily margin remaining for standard priority); score=0.3144.",
+  "idempotent_replay": false,
+  "created_at": "2026-12-16T08:22:12.371736+00:00",
+  "updated_at": "2026-12-16T08:22:12.371736+00:00"
+}
+```
+
+**Actual unroutable response (`200 OK`, `weight_kg=9000`):**
+```json
+{
+  "status": "unroutable",
+  "order_id": "LIVE_BIG",
+  "total_drivers_evaluated": 30,
+  "total_trucks_evaluated": 32,
+  "same_depot_pairs_evaluated": 64,
+  "failure_reasons": [
+    {
+      "code": "CAPACITY_EXCEEDED",
+      "message": "Order (9000.0 kg, 1.5 m3) exceeds maximum truck capacity at reachable depots (max 7000.0 kg, 38.0 m3).",
+      "rejected_pairs": 64
+    }
+  ],
+  "summary": "No valid driver-truck pair found across 64 same-depot candidate(s)."
+}
+```
+
 **Route a batch:**
 ```bash
 curl -X POST http://127.0.0.1:8000/orders/route-batch \
@@ -360,10 +436,10 @@ curl -X POST http://127.0.0.1:8000/orders/route-batch \
   -d '[{"order_id":"B1","customer":"C1","pickup_lat":28.61,"pickup_lon":77.21,"drop_lat":28.70,"drop_lon":77.10,"weight_kg":300,"volume_m3":1.5,"temp_controlled":false,"hazmat":false,"priority":"express"}]'
 ```
 
-**Complete or cancel an assignment:**
+**Complete one assignment, or cancel a different active assignment:**
 ```bash
 curl -X POST http://127.0.0.1:8000/assignments/O_DEMO_01/complete
-curl -X DELETE http://127.0.0.1:8000/assignments/O_DEMO_01
+curl -X DELETE http://127.0.0.1:8000/assignments/O_DEMO_02
 ```
 
 **HTTP Status Codes:**
