@@ -269,3 +269,80 @@ def test_initialize_fleet_rolls_back_on_failure(tmp_path: Path) -> None:
         assert conn.execute("SELECT COUNT(*) FROM trucks").fetchone()[0] == 0
     finally:
         conn.close()
+
+
+def test_legacy_empty_assignments_table_migrates_safely(tmp_path: Path) -> None:
+    """Fix 4: Empty legacy assignments table without result_json migrates cleanly."""
+    db_path = tmp_path / "legacy_empty.db"
+    conn = get_connection(db_path)
+    try:
+        conn.execute(
+            """
+            CREATE TABLE assignments (
+                order_id TEXT PRIMARY KEY,
+                payload_hash TEXT NOT NULL,
+                customer TEXT NOT NULL,
+                priority TEXT NOT NULL,
+                depot TEXT NOT NULL,
+                driver_id TEXT NOT NULL,
+                truck_id TEXT NOT NULL,
+                distance_km REAL NOT NULL,
+                estimated_hours REAL NOT NULL,
+                score REAL NOT NULL,
+                reason TEXT NOT NULL,
+                status TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+    finally:
+        conn.close()
+
+    init_db(db_path)
+    conn2 = get_connection(db_path)
+    try:
+        cols = {r["name"] for r in conn2.execute("PRAGMA table_info(assignments);").fetchall()}
+        assert "result_json" in cols
+    finally:
+        conn2.close()
+
+
+def test_legacy_populated_assignments_table_fails_explicitly(tmp_path: Path) -> None:
+    """Fix 4: Populated legacy assignments table without snapshots fails clearly instead of fabricating/deleting."""
+    db_path = tmp_path / "legacy_populated.db"
+    conn = get_connection(db_path)
+    try:
+        conn.execute(
+            """
+            CREATE TABLE assignments (
+                order_id TEXT PRIMARY KEY,
+                payload_hash TEXT NOT NULL,
+                customer TEXT NOT NULL,
+                priority TEXT NOT NULL,
+                depot TEXT NOT NULL,
+                driver_id TEXT NOT NULL,
+                truck_id TEXT NOT NULL,
+                distance_km REAL NOT NULL,
+                estimated_hours REAL NOT NULL,
+                score REAL NOT NULL,
+                reason TEXT NOT NULL,
+                status TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO assignments VALUES (
+                'O_OLD', 'h', 'Cust', 'standard', 'DEL', 'D1', 'T1',
+                10.0, 0.75, 0.1, 'reason', 'assigned', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'
+            )
+            """
+        )
+    finally:
+        conn.close()
+
+    with pytest.raises(RuntimeError, match="without 'result_json'"):
+        init_db(db_path)

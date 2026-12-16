@@ -158,6 +158,15 @@ def test_single_order_routing_unroutable_replay_and_conflict(api_client) -> None
         {"temp_controlled": "maybe"},
         {"hazmat": 2},
         {"order_id": ""},
+        {"order_id": "a/b"},
+        {"order_id": "   "},
+        {"order_id": "O" * 129},
+        {"weight_kg": True},
+        {"volume_m3": False},
+        {"pickup_lat": True},
+        {"pickup_lon": False},
+        {"drop_lat": True},
+        {"drop_lon": False},
     ],
 )
 def test_single_order_invalid_inputs_return_422(api_client, bad_override: dict) -> None:
@@ -272,6 +281,34 @@ def test_batch_endpoint_mixed_orders_and_priority(api_client) -> None:
         "routed",
         "conflict",
     ]
+
+
+@pytest.mark.parametrize(
+    "bad_item",
+    [
+        None,
+        "invalid-string",
+        42,
+        [1, 2, 3],
+        {},
+        {**_order_payload("O_BOOL_W"), "weight_kg": True},
+        {**_order_payload("O_BOOL_LAT"), "pickup_lat": False},
+    ],
+)
+def test_batch_endpoint_handles_non_dict_and_boolean_items_independently(api_client, bad_item) -> None:
+    """Fix 1 & Fix 2: non-object items and boolean numeric fields yield invalid_input without blocking valid orders."""
+    client, _ = api_client
+    valid_order = _order_payload("O_VALID_IN_MIXED")
+    resp = client.post("/orders/route-batch", json=[valid_order, bad_item])
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["total"] == 2
+    assert body["routed_count"] == 1
+    assert body["invalid_count"] == 1
+    assert body["results"][0]["index"] == 0
+    assert body["results"][0]["outcome"] == "routed"
+    assert body["results"][1]["index"] == 1
+    assert body["results"][1]["outcome"] == "invalid_input"
 
 
 # ---- HTTP Reliability: Concurrency, 503 Lock Contention, Restart ----

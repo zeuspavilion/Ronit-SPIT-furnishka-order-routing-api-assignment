@@ -1,8 +1,11 @@
 """Pydantic v2 request, domain, and response schemas for the Order Routing API."""
 
+import re
 from typing import Annotated, Literal, Union
 
 from pydantic import BaseModel, Field, StrictBool, field_validator
+
+ORDER_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 
 PriorityType = Literal["express", "standard"]
 DepotType = Literal["DEL", "BOM", "BLR", "HYD"]
@@ -22,7 +25,12 @@ def _require_non_empty_text(value: str, field_name: str) -> str:
 class OrderInput(BaseModel):
     """Validated incoming delivery order."""
 
-    order_id: str = Field(..., min_length=1, description="Unique order identifier")
+    order_id: str = Field(
+        ...,
+        min_length=1,
+        max_length=128,
+        description="URL-safe order identifier (ASCII letters, digits, underscores, hyphens; max 128 chars)",
+    )
     customer: str = Field(..., min_length=1, description="Customer label")
     pickup_lat: FiniteFloat = Field(..., ge=-90.0, le=90.0)
     pickup_lon: FiniteFloat = Field(..., ge=-180.0, le=180.0)
@@ -34,10 +42,35 @@ class OrderInput(BaseModel):
     hazmat: StrictBool
     priority: PriorityType
 
-    @field_validator("order_id", "customer")
+    @field_validator("order_id")
     @classmethod
-    def validate_non_empty(cls, value: str, info) -> str:
-        return _require_non_empty_text(value, info.field_name)
+    def validate_order_id(cls, value: str) -> str:
+        stripped = _require_non_empty_text(value, "order_id")
+        if not ORDER_ID_PATTERN.fullmatch(stripped):
+            raise ValueError(
+                "'order_id' must be 1-128 URL-safe characters (ASCII letters, digits, '_' or '-')"
+            )
+        return stripped
+
+    @field_validator("customer")
+    @classmethod
+    def validate_customer(cls, value: str) -> str:
+        return _require_non_empty_text(value, "customer")
+
+    @field_validator(
+        "pickup_lat",
+        "pickup_lon",
+        "drop_lat",
+        "drop_lon",
+        "weight_kg",
+        "volume_m3",
+        mode="before",
+    )
+    @classmethod
+    def reject_boolean_numbers(cls, value, info):
+        if isinstance(value, bool):
+            raise ValueError(f"'{info.field_name}' must be a number, not a boolean")
+        return value
 
 
 class DriverRecord(BaseModel):

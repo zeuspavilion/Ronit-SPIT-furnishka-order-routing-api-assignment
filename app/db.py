@@ -67,10 +67,14 @@ def get_connection(db_path: Path | str | None = None) -> sqlite3.Connection:
         isolation_level=None,
         check_same_thread=False,
     )
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL;")
-    conn.execute("PRAGMA foreign_keys=ON;")
-    conn.execute(f"PRAGMA busy_timeout={SQLITE_BUSY_TIMEOUT_MS};")
+    try:
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA foreign_keys=ON;")
+        conn.execute(f"PRAGMA busy_timeout={SQLITE_BUSY_TIMEOUT_MS};")
+    except Exception:
+        conn.close()
+        raise
     return conn
 
 
@@ -101,6 +105,12 @@ def init_db(db_path: Path | str | None = None) -> None:
                 for row in conn.execute("PRAGMA table_info(assignments);").fetchall()
             }
             if cols and "result_json" not in cols:
+                existing_count = conn.execute("SELECT COUNT(*) FROM assignments;").fetchone()[0]
+                if existing_count > 0:
+                    raise RuntimeError(
+                        "Legacy 'assignments' table contains existing rows without 'result_json' "
+                        "snapshots. Back up or reset the development database before restarting."
+                    )
                 conn.execute(
                     "ALTER TABLE assignments ADD COLUMN result_json TEXT NOT NULL DEFAULT '{}'"
                 )

@@ -62,8 +62,9 @@ def _run_immediate_tx(
     """Execute fn inside a dedicated connection and BEGIN IMMEDIATE transaction with bounded lock retry."""
     last_exc: sqlite3.OperationalError | None = None
     for attempt in range(MAX_LOCK_RETRIES):
-        conn = get_connection(db_path)
+        conn: sqlite3.Connection | None = None
         try:
+            conn = get_connection(db_path)
             with transaction(conn, immediate=True):
                 return fn(conn)
         except sqlite3.OperationalError as exc:
@@ -76,7 +77,8 @@ def _run_immediate_tx(
                 raise DatabaseLockError(f"Database remained busy after {MAX_LOCK_RETRIES} attempts") from exc
             raise
         finally:
-            conn.close()
+            if conn is not None:
+                conn.close()
     raise DatabaseLockError("Database lock retry exhausted") from last_exc
 
 
@@ -291,7 +293,7 @@ def complete_assignment(
 
 
 def route_batch(
-    raw_orders: Sequence[OrderInput | dict[str, Any]],
+    raw_orders: Sequence[Any],
     db_path: Path | str | None = None,
 ) -> BatchRoutingResponse:
     """Route a batch using deterministic greedy priority ordering while preserving input indexes."""

@@ -193,7 +193,7 @@ def route_single_order(
 )
 def route_order_batch(
     request: Request,
-    orders: list[dict[str, Any]] = Body(..., openapi_examples=BATCH_EXAMPLES),
+    orders: list[Any] = Body(..., openapi_examples=BATCH_EXAMPLES),
 ) -> BatchRoutingResponse:
     """Validate each order independently and route in deterministic priority order."""
     return service.route_batch(orders, db_path=_db_path(request))

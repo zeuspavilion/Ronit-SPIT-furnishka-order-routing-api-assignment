@@ -328,3 +328,21 @@ def test_failure_during_assignment_insert_rolls_back(temp_db_path: Path) -> None
         conn.close()
 
     assert list_assignments(db_path=temp_db_path) == []
+
+
+def test_get_connection_lock_error_retries_and_maps_to_database_lock_error(temp_db_path: Path) -> None:
+    """Fix 5: Lock errors during get_connection are retried and mapped to DatabaseLockError."""
+    from app.service import DatabaseLockError
+
+    with patch("app.service.get_connection", side_effect=sqlite3.OperationalError("database is locked")) as mock_conn:
+        with pytest.raises(DatabaseLockError):
+            route_order(_order("O_CONN_LOCK"), db_path=temp_db_path)
+        assert mock_conn.call_count == 3
+
+
+def test_unrelated_operational_error_is_not_retried(temp_db_path: Path) -> None:
+    """Fix 5: Non-lock sqlite3.OperationalError propagates immediately without retry."""
+    with patch("app.service.get_connection", side_effect=sqlite3.OperationalError("disk I/O error")) as mock_conn:
+        with pytest.raises(sqlite3.OperationalError, match="disk I/O error"):
+            route_order(_order("O_DISK_ERR"), db_path=temp_db_path)
+        assert mock_conn.call_count == 1
