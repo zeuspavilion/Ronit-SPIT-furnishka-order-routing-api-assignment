@@ -34,6 +34,10 @@ furnishka-order-routing-api/
 │   └── orders.csv    # Sample orders (30 rows)
 ├── docs/
 │   └── DATA_DICTIONARY.md
+├── frontend/
+│   ├── app.js        # Fetch API client, CSV parser, and safe DOM rendering
+│   ├── index.html    # Optional operations console UI
+│   └── styles.css    # Responsive enterprise styling
 ├── tests/
 │   ├── conftest.py
 │   ├── test_api.py
@@ -68,8 +72,29 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 Interactive Swagger UI is available at `http://127.0.0.1:8000/docs` and the OpenAPI schema at `http://127.0.0.1:8000/openapi.json`.
 
+### Environment Variables
+- `ORDER_ROUTING_DB_PATH`: Path to the SQLite database file (defaults to `./order_routing.db` in the project root).
+- `ORDER_ROUTING_DATA_DIR`: Path to the CSV fleet directory (defaults to `./data`).
+
+Example (Windows PowerShell):
+```powershell
+$env:ORDER_ROUTING_DB_PATH = ".\demo_routing.db"
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Example (Linux / macOS):
+```bash
+ORDER_ROUTING_DB_PATH=./demo_routing.db python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
 ### Optional Frontend Demonstration Console
-An optional lightweight operations console (vanilla HTML/CSS/JS) is served at `http://127.0.0.1:8000/` using the same FastAPI server with no extra dependencies or build steps. The backend API remains the primary deliverable and is independently usable via Swagger UI or `curl`.
+An optional lightweight operations console (vanilla HTML/CSS/JS) is served at `http://127.0.0.1:8000/` using the same FastAPI server with no external CDNs, Node.js, or extra dependencies. The backend API remains the primary deliverable and is independently usable via Swagger UI or `curl`.
+
+### Short Demonstration Walkthrough
+1. Start the server and open `http://127.0.0.1:8000/`.
+2. **Single-Order Routing:** Submit the default **Standard Order** preset -> observe `routed` outcome, selection reason, and updated KPIs; submit again to see **Idempotent Replay**; change `weight_kg` to `350` to see `409 Conflict`.
+3. **Batch Routing:** Open **Batch Routing**, click **Load Mixed Sample Batch**, and click **Submit Batch** -> observe priority routing alongside independent `unroutable` and `invalid_input` results.
+4. **Lifecycle & Persistence:** Open **Assignments** to complete or cancel an active order, inspect live fleet updates under **Fleet Management**, and restart the server with the same `ORDER_ROUTING_DB_PATH` to verify persisted assignments and updated driver hours.
 
 ### Automated Tests
 ```bash

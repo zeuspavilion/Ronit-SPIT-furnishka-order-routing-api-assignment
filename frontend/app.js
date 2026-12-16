@@ -98,6 +98,9 @@ const state = {
   drivers: [],
   trucks: [],
   assignments: [],
+  inspectorHistory: [],
+  selectedInspectorId: null,
+  nextInspectorSeq: 1,
 };
 
 function el(tag, className, text) {
@@ -118,17 +121,57 @@ function showGlobalError(msg) {
   banner.classList.remove("hidden");
 }
 
-function updateInspector(method, url, reqPayload, status, resData) {
-  document.getElementById("insp-method").textContent = method;
-  document.getElementById("insp-url").textContent = url;
+function renderInspectorEntry(entry) {
+  if (!entry) return;
+  document.getElementById("insp-method").textContent = entry.method;
+  document.getElementById("insp-url").textContent = entry.url;
   const stEl = document.getElementById("insp-status");
-  stEl.textContent = status === null ? "ERR" : String(status);
-  stEl.className = "badge " + (status >= 200 && status < 300 ? "badge-green" : status >= 400 ? "badge-red" : "badge-neutral");
-  document.getElementById("insp-req").textContent = reqPayload !== undefined ? JSON.stringify(reqPayload, null, 2) : "(none)";
-  document.getElementById("insp-res").textContent = resData !== undefined ? JSON.stringify(resData, null, 2) : "(no body)";
+  stEl.textContent = entry.status === null ? "ERR" : String(entry.status);
+  stEl.className = "badge " + (entry.status >= 200 && entry.status < 300 ? "badge-green" : entry.status >= 400 ? "badge-red" : "badge-neutral");
+  document.getElementById("insp-req").textContent = entry.reqPayload !== undefined ? JSON.stringify(entry.reqPayload, null, 2) : "(none)";
+  document.getElementById("insp-res").textContent = entry.resData !== undefined ? JSON.stringify(entry.resData, null, 2) : "(no body)";
 }
 
-async function apiFetch(method, url, body) {
+function updateInspector(method, url, reqPayload, status, resData, isBackground = false) {
+  const entry = {
+    id: state.nextInspectorSeq++,
+    method,
+    url,
+    reqPayload,
+    status,
+    resData,
+    isBackground,
+    timeLabel: new Date().toLocaleTimeString(),
+  };
+  state.inspectorHistory.unshift(entry);
+  if (state.inspectorHistory.length > 10) {
+    state.inspectorHistory.length = 10;
+  }
+
+  // Keep latest user-triggered operation selected; background refresh only fills if nothing is selected yet
+  if (!isBackground || state.selectedInspectorId === null) {
+    state.selectedInspectorId = entry.id;
+  } else if (!state.inspectorHistory.some((item) => item.id === state.selectedInspectorId)) {
+    state.selectedInspectorId = entry.id;
+  }
+
+  const select = document.getElementById("insp-history-select");
+  select.textContent = "";
+  state.inspectorHistory.forEach((item) => {
+    const opt = document.createElement("option");
+    opt.value = String(item.id);
+    const stText = item.status === null ? "ERR" : `HTTP ${item.status}`;
+    const tag = item.isBackground ? " [refresh]" : "";
+    opt.textContent = `[${item.timeLabel}] ${item.method} ${item.url} (${stText})${tag}`;
+    if (item.id === state.selectedInspectorId) opt.selected = true;
+    select.appendChild(opt);
+  });
+
+  const selected = state.inspectorHistory.find((item) => item.id === state.selectedInspectorId);
+  renderInspectorEntry(selected);
+}
+
+async function apiFetch(method, url, body, { background = false } = {}) {
   const opts = { method, headers: {} };
   if (body !== undefined) {
     opts.headers["Content-Type"] = "application/json";
@@ -138,7 +181,7 @@ async function apiFetch(method, url, body) {
   try {
     res = await fetch(url, opts);
   } catch (err) {
-    updateInspector(method, url, body, null, { error: err.message });
+    updateInspector(method, url, body, null, { error: err.message }, background);
     throw new Error("Backend unreachable: " + err.message);
   }
   let data = null;
@@ -147,7 +190,7 @@ async function apiFetch(method, url, body) {
   } catch {
     data = null;
   }
-  updateInspector(method, url, body, res.status, data);
+  updateInspector(method, url, body, res.status, data, background);
   return { status: res.status, ok: res.ok, data };
 }
 
@@ -165,10 +208,10 @@ async function refreshDashboard() {
   showGlobalError("");
   try {
     const [h, d, t, a] = await Promise.all([
-      apiFetch("GET", "/health"),
-      apiFetch("GET", "/drivers"),
-      apiFetch("GET", "/trucks"),
-      apiFetch("GET", "/assignments"),
+      apiFetch("GET", "/health", undefined, { background: true }),
+      apiFetch("GET", "/drivers", undefined, { background: true }),
+      apiFetch("GET", "/trucks", undefined, { background: true }),
+      apiFetch("GET", "/assignments", undefined, { background: true }),
     ]);
 
     const pill = document.getElementById("health-pill");
@@ -280,8 +323,14 @@ function renderSingleResult(status, data) {
       ["Truck", `${data.truck.truck_id} (${data.truck.type}, ${data.truck.capacity_kg} kg / ${data.truck.capacity_m3} m³)`],
       ["Distance", `${Number(data.total_distance_km).toFixed(2)} km (pickup ${Number(data.depot_to_pickup_km).toFixed(2)} km)`],
       ["Estimated Hours", `${Number(data.estimated_hours).toFixed(2)} h`],
-      ["Total Score", Number(data.score).toFixed(4)],
-      ["Score Breakdown", `fit=${data.score_breakdown.fit_cost.toFixed(3)}, spec=${data.score_breakdown.specialization_cost.toFixed(3)}, dist=${data.score_breakdown.distance_cost.toFixed(3)}, drv=${data.score_breakdown.driver_cost.toFixed(3)}`],
+      ["Total Score", `${Number(data.score).toFixed(4)} (Lower score is better.)`],
+      [
+        "Score Components (Lower score is better.)",
+        `Truck Right-Sizing: ${data.score_breakdown.fit_cost.toFixed(3)} | ` +
+        `Resource Preservation: ${data.score_breakdown.specialization_cost.toFixed(3)} | ` +
+        `Pickup Distance: ${data.score_breakdown.distance_cost.toFixed(3)} | ` +
+        `Driver Suitability: ${data.score_breakdown.driver_cost.toFixed(3)}`,
+      ],
     ];
     items.forEach(([k, v]) => {
       const box = el("div", "kv-item");
@@ -424,6 +473,45 @@ function renderBatchPreview(items) {
   });
 }
 
+function renderValidationErrorCell(td, rawError) {
+  const text = String(rawError || "Invalid input");
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const countMatch = lines[0] ? lines[0].match(/^(\d+)\s+validation errors?/i) : null;
+  const heading = countMatch
+    ? `Invalid input — ${countMatch[1]} validation error${countMatch[1] === "1" ? "" : "s"}`
+    : "Invalid input";
+
+  const issueMessages = [];
+  let hasMissing = false;
+  for (let i = 1; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.startsWith("For further information")) continue;
+    if (/Field required/i.test(line)) {
+      hasMissing = true;
+    } else if (/input_value=|input_type=/.test(line) && !line.includes(" ")) {
+      continue;
+    } else if (i % 2 === 0 || /Input should|Value error/i.test(line)) {
+      const cleanMsg = line.replace(/\s*\[type=.*\]$/, "");
+      if (!issueMessages.includes(cleanMsg)) issueMessages.push(cleanMsg);
+    }
+  }
+
+  const summaryParts = [];
+  if (hasMissing) summaryParts.push("Missing required fields");
+  if (issueMessages.length > 0) {
+    summaryParts.push(issueMessages.slice(0, 2).join("; "));
+  }
+  const summaryText = summaryParts.length > 0 ? `${summaryParts.join(" and ")}.` : text;
+
+  td.appendChild(el("strong", "", heading));
+  td.appendChild(el("div", "validation-summary", summaryText));
+
+  const details = el("details", "validation-details");
+  details.appendChild(el("summary", "", "Full validation details"));
+  details.appendChild(el("pre", "", text));
+  td.appendChild(details);
+}
+
 function renderBatchResults(data) {
   const sec = document.getElementById("batch-results-section");
   const pills = document.getElementById("batch-summary-pills");
@@ -459,7 +547,9 @@ function renderBatchResults(data) {
       tr.appendChild(el("td", "wrap-cell", r.failure.failure_reasons.map((f) => `[${f.code}] ${f.message}`).join(" | ")));
     } else {
       tr.appendChild(el("td", "", "--"));
-      tr.appendChild(el("td", "wrap-cell", r.error || "Invalid"));
+      const tdErr = el("td", "wrap-cell");
+      renderValidationErrorCell(tdErr, r.error || "Invalid");
+      tr.appendChild(tdErr);
     }
     tbody.appendChild(tr);
   });
@@ -732,5 +822,11 @@ document.addEventListener("DOMContentLoaded", () => {
   initFleetFilters();
   initAssignments();
   document.getElementById("btn-refresh-all").addEventListener("click", refreshDashboard);
+  document.getElementById("insp-history-select").addEventListener("change", (ev) => {
+    const chosenId = Number(ev.target.value);
+    state.selectedInspectorId = chosenId;
+    const entry = state.inspectorHistory.find((item) => item.id === chosenId);
+    renderInspectorEntry(entry);
+  });
   refreshDashboard();
 });

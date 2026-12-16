@@ -141,10 +141,10 @@ code, pre {
 /* Tabs */
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.25rem;
   border-bottom: 2px solid var(--border);
   margin-bottom: 1rem;
-  overflow-x: auto;
 }
 
 .tab {
@@ -182,6 +182,11 @@ code, pre {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 1rem;
+}
+
+.grid-two > .card,
+.inspector-grid > div {
+  min-width: 0;
 }
 
 .card {
@@ -436,6 +441,22 @@ td.wrap-cell {
   min-width: 220px;
 }
 
+.validation-summary {
+  margin-top: 0.2rem;
+  color: var(--text);
+}
+
+.validation-details {
+  margin-top: 0.35rem;
+}
+
+.validation-details summary {
+  cursor: pointer;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--navy);
+}
+
 /* Result Key-Values & Score Bars */
 .kv-grid {
   display: grid;
@@ -498,7 +519,8 @@ pre {
   color: #e2e8f0;
   padding: 0.75rem;
   border-radius: 6px;
-  overflow-x: auto;
+  overflow: auto;
+  max-width: 100%;
   font-size: 0.78rem;
   max-height: 280px;
 }
@@ -543,6 +565,25 @@ pre {
   font-size: 0.82rem;
   color: #2563eb;
   text-decoration: none;
+}
+
+.inspector-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.inspector-toolbar label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.inspector-toolbar select {
+  flex: 1;
+  min-width: 0;
 }
 
 .inspector-grid {

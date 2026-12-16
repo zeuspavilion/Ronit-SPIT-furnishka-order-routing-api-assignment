@@ -359,9 +359,13 @@
     <section class="card inspector-card">
       <details id="api-inspector" open>
         <summary>
-          <span>Technical API Inspector (Last Request)</span>
+          <span>Technical API Inspector (Last 10 Requests)</span>
           <a href="/docs" target="_blank" rel="noopener noreferrer" class="inspector-link">Open Swagger UI →</a>
         </summary>
+        <div class="inspector-toolbar">
+          <label for="insp-history-select">Inspect Request:</label>
+          <select id="insp-history-select" aria-label="Select API request from history"></select>
+        </div>
         <div class="inspector-grid">
           <div>
             <div class="inspector-meta">
